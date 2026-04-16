@@ -5,6 +5,9 @@ import com.project.Backend.busTracker.dto.StudentSignupRequest;
 import com.project.Backend.busTracker.model.StudentUser;
 import com.project.Backend.busTracker.repository.DriverUserRepository;
 import com.project.Backend.busTracker.repository.StudentUserRepository;
+import com.project.Backend.busTracker.model.DriverUser;
+import com.project.Backend.busTracker.model.BusLocation;
+import com.project.Backend.busTracker.repository.BusLocationRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -16,6 +19,26 @@ public class AuthController {
 
     private final StudentUserRepository studentRepo;
     private final DriverUserRepository driverRepo;
+    private final BusLocationRepository busRepo;
+
+    @PostMapping("/driver/signup")
+    public ResponseEntity<?> driverSignup(@RequestBody DriverUser request) {
+        if (driverRepo.findByUsername(request.getUsername()).isPresent()) {
+            return ResponseEntity.badRequest().body("Username already exists");
+        }
+        
+        request.setDriverId("DRV-" + System.currentTimeMillis());
+        driverRepo.save(request);
+
+        // Provision bus
+        BusLocation bus = new BusLocation();
+        bus.setBusId(request.getAssignedBusId());
+        bus.setRouteId("ROUTE_" + request.getAssignedBusId());
+        bus.setTimestamp(java.time.Instant.now());
+        busRepo.save(bus);
+
+        return ResponseEntity.ok("Driver registered successfully");
+    }
 
     @PostMapping("/student/signup")
     public ResponseEntity<?> studentSignup(@RequestBody StudentSignupRequest request) {

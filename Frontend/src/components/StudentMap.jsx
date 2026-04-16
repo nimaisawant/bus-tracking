@@ -4,32 +4,32 @@ import {
   TileLayer,
   Marker,
   Popup,
-  Polyline,
   useMap,
 } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import SockJS from "sockjs-client";
+import { Client } from "@stomp/stompjs";
+import axios from "axios";
+import { createCustomIcon } from "../pages/AdminDashboard";
 
-import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
-import markerIcon from "leaflet/dist/images/marker-icon.png";
-import markerShadow from "leaflet/dist/images/marker-shadow.png";
+const startIcon = createCustomIcon("#22c55e"); // Green
+const endIcon = createCustomIcon("#ef4444"); // Red
+const stopIcon = createCustomIcon("#3b82f6"); // Blue
+const busIcon = createCustomIcon("#f59e0b"); // Yellow
 
-delete L.Icon.Default.prototype._getIconUrl;
-
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: markerIcon2x,
-  iconUrl: markerIcon,
-  shadowUrl: markerShadow,
-});
-
-function FitMap({ studentPos, busPos }) {
+function FitMap({ studentPos, targetBus, firstLoad }) {
   const map = useMap();
 
   useEffect(() => {
-    if (!studentPos || !busPos) return;
-    const bounds = L.latLngBounds([studentPos, busPos]);
-    map.fitBounds(bounds, { padding: [50, 50] });
-  }, [studentPos, busPos, map]);
+    // Only fit bounds on the VERY first time we acquire both student and bus location.
+    if (studentPos && targetBus && firstLoad.current) {
+      const allPoints = [studentPos, [targetBus.lat, targetBus.lng]];
+      const bounds = L.latLngBounds(allPoints);
+      map.fitBounds(bounds, { padding: [50, 50] });
+      firstLoad.current = false; // Disable auto-zooming forever for this session!
+    }
+  }, [studentPos, targetBus, map, firstLoad]);
 
   return null;
 }
@@ -37,7 +37,6 @@ function FitMap({ studentPos, busPos }) {
 function haversineDistance(lat1, lon1, lat2, lon2) {
   const toRad = (value) => (value * Math.PI) / 180;
   const R = 6371;
-
   const dLat = toRad(lat2 - lat1);
   const dLon = toRad(lon2 - lon1);
 
@@ -52,132 +51,101 @@ function haversineDistance(lat1, lon1, lat2, lon2) {
   return R * c;
 }
 
-function formatETA(distanceKm, speedKmH = 25) {
-  const hours = distanceKm / speedKmH;
-  const mins = Math.max(1, Math.round(hours * 60));
-
-  const etaTime = new Date(Date.now() + mins * 60000);
-
-  return {
-    mins,
-    expectedTime: etaTime.toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    }),
-  };
-}
-
-export default function StudentMap() {
+export default function StudentMap({ busId }) {
   const [studentPos, setStudentPos] = useState(null);
-  const [busPos, setBusPos] = useState([15.8528, 74.5006]); // temporary demo bus position
-  const [distance, setDistance] = useState(null);
-  const [eta, setEta] = useState(null);
+  const [targetBus, setTargetBus] = useState(null);
+  const [routeStops, setRouteStops] = useState([]);
+  
   const watchIdRef = useRef(null);
+  const firstLoad = useRef(true);
 
+  // Load student geolocation
   useEffect(() => {
     if (!navigator.geolocation) return;
-
     watchIdRef.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        const currentStudentPos = [
-          pos.coords.latitude,
-          pos.coords.longitude,
-        ];
-        setStudentPos(currentStudentPos);
-      },
+      (pos) => setStudentPos([pos.coords.latitude, pos.coords.longitude]),
       (err) => console.error(err),
-      {
-        enableHighAccuracy: true,
-        maximumAge: 0,
-        timeout: 10000,
-      }
+      { enableHighAccuracy: true }
     );
-
-    return () => {
-      if (watchIdRef.current !== null) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-      }
-    };
+    return () => navigator.geolocation.clearWatch(watchIdRef.current);
   }, []);
 
-  // temporary bus simulation for demo
+  // Fetch static route stops and initial bus position
   useEffect(() => {
-    const interval = setInterval(() => {
-      setBusPos((prev) => [prev[0] - 0.00015, prev[1] - 0.0001]);
-    }, 3000);
+    axios.get(`http://localhost:8081/api/bus/${busId}/route`).then((res) => {
+      setRouteStops(res.data);
+    }).catch(err => console.error("Could not fetch route stops", err));
 
-    return () => clearInterval(interval);
-  }, []);
+    axios.get("http://localhost:8081/api/bus/all").then((res) => {
+      const bus = res.data.find(b => b.busId === busId);
+      if (bus) setTargetBus(bus);
+    }).catch(err => console.error(err));
 
-  useEffect(() => {
-    if (!studentPos || !busPos) return;
+    // WebSocket for continuous live location
+    const client = new Client({
+      webSocketFactory: () => new SockJS("http://localhost:8081/ws"),
+      onConnect: () => {
+        client.subscribe("/topic/buses", (message) => {
+          const freshBuses = JSON.parse(message.body);
+          const theBus = freshBuses.find(b => b.busId === busId);
+          if (theBus) setTargetBus(theBus);
+        });
+      },
+    });
+    client.activate();
 
-    const distanceKm = haversineDistance(
-      studentPos[0],
-      studentPos[1],
-      busPos[0],
-      busPos[1]
-    );
-
-    setDistance(distanceKm.toFixed(2));
-    setEta(formatETA(distanceKm, 25));
-  }, [studentPos, busPos]);
+    return () => client.deactivate();
+  }, [busId]);
 
   return (
     <div style={{ height: "100%", width: "100%", position: "relative" }}>
-      <div
-        style={{
-          position: "absolute",
-          top: 12,
-          left: 12,
-          zIndex: 1000,
-          background: "white",
-          padding: "12px 14px",
-          borderRadius: "12px",
-          boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-          minWidth: "220px",
-        }}
-      >
-        <h4 style={{ margin: 0, marginBottom: "8px" }}>Bus Tracking</h4>
-        <p style={{ margin: "4px 0" }}>
-          Distance: <strong>{distance ? `${distance} km` : "Calculating..."}</strong>
-        </p>
-        <p style={{ margin: "4px 0" }}>
-          ETA: <strong>{eta ? `${eta.mins} min` : "Calculating..."}</strong>
-        </p>
-        <p style={{ margin: "4px 0" }}>
-          Expected Time: <strong>{eta ? eta.expectedTime : "Calculating..."}</strong>
-        </p>
-      </div>
-
       <MapContainer
-        center={studentPos || [15.8497, 74.4977]}
-        zoom={17}
+        center={studentPos || [12.9716, 77.5946]}
+        zoom={12}
         scrollWheelZoom={true}
         style={{ height: "100%", width: "100%" }}
       >
         <TileLayer
-          attribution='&copy; OpenStreetMap contributors'
+          attribution='&copy; OpenStreetMap'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
 
         {studentPos && (
           <Marker position={studentPos}>
-            <Popup>Student Location</Popup>
+            <Popup>You are here</Popup>
           </Marker>
         )}
 
-        {busPos && (
-          <Marker position={busPos}>
-            <Popup>Bus Location</Popup>
+        {targetBus && (
+          <Marker position={[targetBus.lat, targetBus.lng]} icon={busIcon}>
+            <Popup>
+              <strong>{targetBus.busId} (LIVE)</strong><br/>
+              Speed: {targetBus.speedKmh} km/h<br/>
+              {studentPos && (
+                <span>
+                  Distance to you: {haversineDistance(studentPos[0], studentPos[1], targetBus.lat, targetBus.lng).toFixed(2)} km
+                </span>
+              )}
+            </Popup>
           </Marker>
         )}
 
-        {studentPos && busPos && (
-          <Polyline positions={[studentPos, busPos]} color="blue" />
-        )}
+        {/* Dynamic Route Stops configured by the Admin */}
+        {routeStops.map((st, index) => {
+          let icon = stopIcon;
+          if (index === 0) icon = startIcon;
+          if (index === routeStops.length - 1 && index !== 0) icon = endIcon;
 
-        {studentPos && busPos && <FitMap studentPos={studentPos} busPos={busPos} />}
+          return (
+            <Marker key={st.stopOrder} position={[st.lat, st.lng]} icon={icon}>
+               <Popup>
+                 <b>Stop {st.stopOrder}:</b> {st.stopName}
+               </Popup>
+            </Marker>
+          )
+        })}
+
+        <FitMap studentPos={studentPos} targetBus={targetBus} firstLoad={firstLoad} />
       </MapContainer>
     </div>
   );

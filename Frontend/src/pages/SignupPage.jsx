@@ -1,13 +1,38 @@
 import { useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import axios from "axios";
 
-export default function SignupPage({ onGoLogin, onSignup }) {
+export default function SignupPage() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const role = location.state?.role || "student";
+
   const [name, setName] = useState("");
-  const [gmail, setGmail] = useState("");
+  const [email, setEmail] = useState("");
+  const [usn, setUsn] = useState("");
   const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (onSignup) onSignup({ name, gmail, password });
+    if (role !== "student") {
+      alert("Only student signup is currently supported locally. For Drivers, use DRV-101 in DB.");
+      return;
+    }
+    setError("");
+
+    try {
+      await axios.post(`http://localhost:8081/api/auth/${role}/signup`, {
+        name,
+        email,
+        usn,
+        password
+      });
+      alert("Registered successfully! Please login.");
+      navigate("/login", { state: { role } });
+    } catch (err) {
+      setError(err.response?.data || "Signup failed");
+    }
   };
 
   return (
@@ -21,7 +46,9 @@ export default function SignupPage({ onGoLogin, onSignup }) {
           </div>
 
           <h1 className="auth-brand">Create Account</h1>
-          <p className="auth-tag">Sign up for CampusBus</p>
+          <p className="auth-tag">Sign up as {role}</p>
+          
+          {error && <p style={{color: 'red', textAlign: 'center'}}>{error}</p>}
 
           <div className="auth-field-group">
             <label className="auth-label">NAME</label>
@@ -31,17 +58,33 @@ export default function SignupPage({ onGoLogin, onSignup }) {
               placeholder="Enter your name"
               value={name}
               onChange={(e) => setName(e.target.value)}
+              required
             />
           </div>
 
+          {role === "student" && (
+            <div className="auth-field-group">
+              <label className="auth-label">USN / REGISTRATION NUMBER</label>
+              <input
+                type="text"
+                className="auth-input"
+                placeholder="Ex: 4XX20CS120"
+                value={usn}
+                onChange={(e) => setUsn(e.target.value)}
+                required
+              />
+            </div>
+          )}
+
           <div className="auth-field-group">
-            <label className="auth-label">GMAIL</label>
+            <label className="auth-label">EMAIL</label>
             <input
               type="email"
               className="auth-input"
-              placeholder="Enter your gmail"
-              value={gmail}
-              onChange={(e) => setGmail(e.target.value)}
+              placeholder="Enter your email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
             />
           </div>
 
@@ -53,6 +96,7 @@ export default function SignupPage({ onGoLogin, onSignup }) {
               placeholder="Create password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              required
             />
           </div>
 
@@ -62,7 +106,7 @@ export default function SignupPage({ onGoLogin, onSignup }) {
 
           <p className="auth-footer">
             Already have an account?{" "}
-            <button type="button" className="auth-link-btn" onClick={onGoLogin}>
+            <button type="button" className="auth-link-btn" onClick={() => navigate("/login", { state: { role } })}>
               Login
             </button>
           </p>

@@ -1,47 +1,18 @@
-import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import DriverMap from "../components/DriverMap";
 
 export default function DriverDashboard() {
-  const [tripStarted, setTripStarted] = useState(false);
-
-  const handleStartTrip = () => {
-    setTripStarted(true);
-  };
-
-  const handleEndTrip = () => {
-    setTripStarted(false);
-  };
-
+  const navigate = useNavigate();
   return (
     <div className="driver-screen">
-      <div className="driver-map-area">
-        {tripStarted ? (
-          <DriverMap tripStarted={tripStarted} />
-        ) : (
-          <div className="blank-map">
-            <p>Click Start to begin trip</p>
-          </div>
-        )}
+      <div style={{ position: "absolute", top: 10, right: 10, zIndex: 2000 }}>
+         <button className="ghost-btn" style={{ background: "rgba(0,0,0,0.5)", color: "white" }} onClick={() => {
+           localStorage.removeItem("user");
+           navigate("/");
+         }}>Logout</button>
       </div>
-
-      <div className="driver-bottom-bar">
-        <button className="side-btn">Run</button>
-
-        {!tripStarted ? (
-          <button className="start-btn" onClick={handleStartTrip}>
-            Start
-          </button>
-        ) : (
-          <button
-            className="start-btn"
-            style={{ background: "red" }}
-            onClick={handleEndTrip}
-          >
-            End
-          </button>
-        )}
-
-        <button className="side-btn">Add Route</button>
+      <div className="driver-map-area">
+        <DriverMap />
       </div>
     </div>
   );

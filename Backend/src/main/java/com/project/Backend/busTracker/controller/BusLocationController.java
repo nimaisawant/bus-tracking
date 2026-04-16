@@ -38,6 +38,18 @@ public class BusLocationController {
         return ResponseEntity.ok(trackingService.getAllBuses());
     }
 
+    @PostMapping("/stop")
+    public ResponseEntity<?> addStop(@RequestBody RouteStop stop) {
+        routeStopRepository.save(stop);
+        return ResponseEntity.ok().build();
+    }
+
+    @DeleteMapping("/{routeId}/stops")
+    public ResponseEntity<?> deleteStops(@PathVariable String routeId) {
+        routeStopRepository.deleteByRouteId(routeId);
+        return ResponseEntity.ok().build();
+    }
+
     // React calls this when user clicks a bus marker
     @GetMapping("/{busId}/eta")
     public ResponseEntity<List<StopEta>> getEta(@PathVariable String busId) {
